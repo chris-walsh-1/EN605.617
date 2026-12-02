@@ -29,7 +29,7 @@ clean:
 
 else
 # ---------- Linux / WSL (apt: libassimp-dev libglew-dev libglm-dev, SDL3 from apt or source) ----------
-TARGET      := $(TARGET_NAME).out
+TARGET      := $(TARGET_NAME).exe
 INC         := $(shell pkg-config --cflags sdl3 glew 2>/dev/null)
 LIBS        := -lassimp $(shell pkg-config --libs sdl3 glew 2>/dev/null) -lGL
 
