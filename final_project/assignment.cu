@@ -345,7 +345,7 @@ int main(int argc, char** argv)
     /***** *****/
 
     /***** Generate camera positions and setup target *****/
-	std::vector<Vec3> cameras = generateSphereArcPoints(cameraRadius, 0.0, 360.0, 40.0, 120.0, 30);
+	std::vector<Vec3> cameras = generateSphereArcPoints(cameraRadius, 0.0, 360.0, 0.0, 180.0, 30);
     if (cameras.size() == 0)
 	{
 		return 0;
@@ -358,6 +358,7 @@ int main(int argc, char** argv)
     //Random number generator code obtained from google search: "c++ random integer between 0 and 255"
 	std::random_device rd; // Non-deterministic seed
     unsigned int seed = (argc >= 5) ? (unsigned int)atoi(argv[4]) : rd();
+    std::cout << "Using random seed: " << seed << '\n';
 	std::mt19937 gen(seed); // Mersenne Twister engine
 
     std::vector<int> targets(totalTriangles);
@@ -377,6 +378,87 @@ int main(int argc, char** argv)
     }
 
     /**********/
+
+    /***** CPU reference implementation: visibility count + timing per target *****/
+    {
+        const float cpuEps = 1.0e-5f;          // same value as d_epsilon on the GPU
+        const bool  earlyExit = false;         // false = test every triangle like the GPU kernel (fair comparison)
+        const double perfFreq = (double)SDL_GetPerformanceFrequency();
+        double cpuTotalMs = 0.0;
+
+        printf("\n--- CPU ray trace (%d cameras, %d triangles, %d targets) ---\n",
+               numCameras, totalTriangles, numTargets);
+
+        for (int t = 0; t < numTargets; t++) {
+            Uint64 startTick = SDL_GetPerformanceCounter();
+
+            int visibleCount = 0;
+            const Vec3 tc = targetCenters[t];
+
+            for (int c = 0; c < numCameras; c++) {
+                const Vec3 o = cameras[c];
+
+                // Ray from camera to target centroid
+                float dx = tc.x - o.x, dy = tc.y - o.y, dz = tc.z - o.z;
+                float distance = sqrtf(dx*dx + dy*dy + dz*dz);
+                float inv = 1.0f / distance;
+                float dirx = dx * inv, diry = dy * inv, dirz = dz * inv;
+
+                bool occluded = false;
+
+                for (int tri = 0; tri < totalTriangles; tri++) {
+                    const Vec3 v0 = mesh.vertices[mesh.indices[tri * 3]];
+                    const Vec3 v1 = mesh.vertices[mesh.indices[tri * 3 + 1]];
+                    const Vec3 v2 = mesh.vertices[mesh.indices[tri * 3 + 2]];
+
+                    // Same Moller-Trumbore test as rayTriangleIntersect on the GPU
+                    float e1x = v1.x - v0.x, e1y = v1.y - v0.y, e1z = v1.z - v0.z;
+                    float e2x = v2.x - v0.x, e2y = v2.y - v0.y, e2z = v2.z - v0.z;
+
+                    // q = dir x e2
+                    float qx = diry * e2z - dirz * e2y;
+                    float qy = dirz * e2x - dirx * e2z;
+                    float qz = dirx * e2y - diry * e2x;
+
+                    float a = e1x * qx + e1y * qy + e1z * qz;
+                    if (a < cpuEps) continue;
+
+                    float f = 1.0f / a;
+                    float sx = o.x - v0.x, sy = o.y - v0.y, sz = o.z - v0.z;
+                    float u = f * (sx * qx + sy * qy + sz * qz);
+                    if (u < cpuEps) continue;
+
+                    // r = s x e1
+                    float rx = sy * e1z - sz * e1y;
+                    float ry = sz * e1x - sx * e1z;
+                    float rz = sx * e1y - sy * e1x;
+
+                    float v = f * (dirx * rx + diry * ry + dirz * rz);
+                    if (v < cpuEps || (u + v) > 1.0f) continue;
+
+                    float hit = f * (e2x * rx + e2y * ry + e2z * rz);
+                    if (hit < cpuEps) continue;
+
+                    // Occluded if something is hit before reaching the target
+                    if (hit < distance - cpuEps) {
+                        occluded = true;
+                        if (earlyExit) break;
+                    }
+                }
+
+                if (!occluded) visibleCount++;
+            }
+
+            double ms = (double)(SDL_GetPerformanceCounter() - startTick) * 1000.0 / perfFreq;
+            cpuTotalMs += ms;
+
+            printf("CPU target %d (triangle %d): %d / %d cameras can see it, %.5f ms\n",
+                   t, targets[t], visibleCount, numCameras, ms);
+        }
+
+        printf("CPU total: %.5f ms\n--- end CPU ray trace ---\n\n", cpuTotalMs);
+    }
+    /***** End of CPU reference implementation *****/
 
     /***** Set up renderer. Code adapted from lab code used in EN 605.767 - Applied computer graphics ******/
     // Initialize SDL
@@ -559,7 +641,6 @@ int main(int argc, char** argv)
 
             rayTraceKernel<<<blocks, blockSize, 0, streams[i]>>>(totalTriangles, distance, targetTris[j], d_verts, d_indices, d_cameras[i], d_outputs[k], &d_occluded[k]);
 
-            cudaMemcpyAsync(outputs[k], d_outputs[k], totalTriangles * sizeof(float), cudaMemcpyDeviceToHost, streams[i]);
             cudaMemcpyAsync(&occluded[k], &d_occluded[k], sizeof(char), cudaMemcpyDeviceToHost, streams[i]);
         }
     }
