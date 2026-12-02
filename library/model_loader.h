@@ -15,16 +15,6 @@ struct MeshData {
     std::vector<uint32_t> indices;   // 3 indices per triangle
  
     size_t numTriangles() const { return indices.size() / 3; }
-
-    float* verticesToArray() const {
-        float* arr = new float[vertices.size() * 3];
-        for (size_t i = 0; i < vertices.size(); ++i) {
-            arr[i * 3 + 0] = vertices[i].x;
-            arr[i * 3 + 1] = vertices[i].y;
-            arr[i * 3 + 2] = vertices[i].z;
-        }
-        return arr;
-    }
 };
  
 // Loads every mesh in the file and merges them into a single MeshData.

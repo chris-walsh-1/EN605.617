@@ -48,7 +48,8 @@ build:
 
 run:
   # config 1 (list form) -> ./run.sh input.txt
-  - [256 cube.obj]
+  - [256 input/cube.obj]
+  - [256 input/Spaceship_CGPT-14.glb]
 
 # --- Single-configuration equivalent (form 1 / form 2), for reference ---
 # build:
